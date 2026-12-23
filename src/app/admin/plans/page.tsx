@@ -286,11 +286,11 @@ export default function AdminPlansPage() {
     setName(p.name);
     setCode(p.code);
     setDescription(p.description || '');
-    setPriceMonthlyXof(String(p.priceMonthlyXof || 0));
-    setYearlyDiscountPercent(String(p.yearlyDiscountPercent ?? 20));
+    setPriceMonthlyXof(String(Math.round(Number(p.priceMonthlyXof ?? 0))));
+    setYearlyDiscountPercent(String(p.code === 'starter' ? 0 : (p.yearlyDiscountPercent ?? 20)));
     setMaxLots(String(p.maxLots ?? (p.code === 'starter' ? 1 : p.code === 'expert' ? 9999 : 5)));
-    setMaxProperties(String(p.maxProperties || 15));
-    setMaxTenants(String(p.maxTenants || 15));
+    setMaxProperties(String(p.maxProperties ?? 15));
+    setMaxTenants(String(p.maxTenants ?? 15));
     setIsRecommended(Boolean(p.isRecommended));
 
     let fList: string[] = [];
@@ -338,15 +338,15 @@ export default function AdminPlansPage() {
     ];
 
     const payload = {
-      name,
-      code,
-      description: description || undefined,
-      priceMonthlyXof: Number(priceMonthlyXof),
-      yearlyDiscountPercent: Number(yearlyDiscountPercent),
-      maxLots: Number(maxLots),
-      maxProperties: Number(maxProperties),
-      maxTenants: Number(maxTenants),
-      isRecommended,
+      name: name.trim(),
+      code: code.trim().toLowerCase(),
+      description: description.trim() || undefined,
+      priceMonthlyXof: isEditingStarter ? 0 : Math.max(0, Math.round(Number(priceMonthlyXof) || 0)),
+      yearlyDiscountPercent: isEditingStarter ? 0 : Math.min(100, Math.max(0, Math.round(Number(yearlyDiscountPercent) || 0))),
+      maxLots: Math.max(1, Math.round(Number(maxLots) || 1)),
+      maxProperties: Math.max(1, Math.round(Number(maxProperties) || 1)),
+      maxTenants: Math.max(1, Math.round(Number(maxTenants) || 1)),
+      isRecommended: isEditingBlocked ? false : isRecommended,
       features: [
         ...selectedFeatures.filter((f) => !f.startsWith('quota:')),
         ...quotaTokens,
@@ -389,10 +389,30 @@ export default function AdminPlansPage() {
     }
   };
 
-  const isEditingStarter = editingPlanId ? (plans.find(p => p.id === editingPlanId)?.code === 'starter') : false;
+  const editingPlanObj = editingPlanId ? plans.find(p => p.id === editingPlanId) : null;
+  const isEditingStarter = editingPlanObj?.code === 'starter';
+  const isEditingBlocked = editingPlanObj ? editingPlanObj.isActive === false : false;
+  const totalSubscribedOrgs = plans.reduce((acc, p) => acc + Number(p._count?.subscriptions || 0), 0);
 
   const softwareEnforcedFeatures = ALL_FEATURE_OPTIONS.filter(f => f.nature === 'software_enforced');
   const serviceSlaFeatures = ALL_FEATURE_OPTIONS.filter(f => f.nature === 'service_sla');
+
+  const extractPlanExtendedQuotas = (p: any, fList: string[]) => {
+    const pCodeLower = (p.code || '').toLowerCase();
+    const isExp = pCodeLower.includes('expert') || pCodeLower.includes('agency');
+    const isPro = pCodeLower.includes('pro');
+    const getVal = (key: string, fallback: number) => {
+      const tok = fList.find((f) => typeof f === 'string' && f.startsWith(`quota:${key}:`));
+      if (!tok) return fallback;
+      const val = Number(tok.split(':')[2]);
+      return Number.isFinite(val) ? val : fallback;
+    };
+    return {
+      maxStaff: getVal('staff', isExp ? 9999 : isPro ? 2 : 1),
+      maxWhatsappMonthly: getVal('whatsapp', isExp ? 1000 : isPro ? 100 : 0),
+      maxLandlords: getVal('landlords', isExp ? 9999 : isPro ? 5 : 0),
+    };
+  };
 
   if (loading) {
     return (
@@ -409,7 +429,7 @@ export default function AdminPlansPage() {
       <div style={{ display: 'flex', flexDirection: 'column', gap: 28, maxWidth: 1440, margin: '0 auto', width: '100%' }}>
         
         {/* HEADER SECTION */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 16 }}>
+        <div className="page-sticky-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 16 }}>
           <div>
             <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, backgroundColor: '#f0fdf4', border: '1px solid #bbf7d0', padding: '4px 14px', borderRadius: 50, fontSize: '0.75rem', fontWeight: 800, color: '#15803d', marginBottom: 8 }}>
               <Gem size={14} color="#16a34a" /> CATALOGUE SAAS & ABONNEMENTS Naforo
@@ -563,8 +583,14 @@ export default function AdminPlansPage() {
 
           <div style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 18, padding: 20, boxShadow: '0 2px 8px rgba(0,0,0,0.02)' }}>
             <div style={{ color: '#64748b', fontSize: '0.775rem', fontWeight: 800 }}>ENGAGEMENTS COMMERCIAUX & SLA</div>
-            <div style={{ fontSize: '1.75rem', fontWeight: 900, color: '#2563eb', marginTop: 4 }}>3 Options</div>
-            <span style={{ fontSize: '0.725rem', color: '#2563eb', fontWeight: 700 }}>Support garanti & mandats agences</span>
+            <div style={{ fontSize: '1.75rem', fontWeight: 900, color: '#2563eb', marginTop: 4 }}>{serviceSlaFeatures.length} Options</div>
+            <span style={{ fontSize: '0.725rem', color: '#2563eb', fontWeight: 700 }}>Support garanti &amp; mandats agences</span>
+          </div>
+
+          <div style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 18, padding: 20, boxShadow: '0 2px 8px rgba(0,0,0,0.02)' }}>
+            <div style={{ color: '#64748b', fontSize: '0.775rem', fontWeight: 800 }}>ORGANISATIONS ABONNÉES</div>
+            <div style={{ fontSize: '1.75rem', fontWeight: 900, color: '#0f172a', marginTop: 4 }}>{totalSubscribedOrgs} Agences</div>
+            <span style={{ fontSize: '0.725rem', color: '#16a34a', fontWeight: 700 }}>Réparties sur l&apos;ensemble du catalogue</span>
           </div>
         </div>
 
@@ -652,6 +678,7 @@ export default function AdminPlansPage() {
 
             const includedSoftwareCount = softwareEnforcedFeatures.filter(f => featureArray.includes(f.code)).length;
             const includedServiceCount = serviceSlaFeatures.filter(f => featureArray.includes(f.code)).length;
+            const extQuotas = extractPlanExtendedQuotas(p, featureArray);
 
             return (
               <div
@@ -768,48 +795,84 @@ export default function AdminPlansPage() {
 
                   {/* PRICING DISPLAY */}
                   <div style={{ marginTop: 20, padding: 16, backgroundColor: '#f8fafc', borderRadius: 16, border: '1px solid #e2e8f0' }}>
-                    <div style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
-                      <span style={{ fontSize: '1.85rem', fontWeight: 900, color: '#0f172a' }}>
-                        {formatFcfa(quarterlyPrice)}
-                      </span>
-                      <span style={{ fontSize: '0.85rem', color: '#64748b', fontWeight: 700 }}>/ 3 mois (Trimestriel)</span>
-                    </div>
-
-                    {discountPercent > 0 && quarterlyPrice > 0 && (
-                      <div style={{ marginTop: 8, paddingTop: 8, borderTop: '1px dashed #cbd5e1', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <div>
-                          <span style={{ fontSize: '0.95rem', fontWeight: 900, color: '#16a34a' }}>
-                            {formatFcfa(yearlyTotalPrice)} / an
+                    {p.code === 'starter' || quarterlyPrice === 0 ? (
+                      <div>
+                        <div style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
+                          <span style={{ fontSize: '1.85rem', fontWeight: 900, color: '#0f172a' }}>
+                            0 FCFA
                           </span>
-                          <span style={{ fontSize: '0.725rem', color: '#475569', display: 'block' }}>
-                            4 trimestres • soit {formatFcfa(yearlyQuarterlyEquivalent)} / 3 mois
+                          <span style={{ fontSize: '0.85rem', color: '#16a34a', fontWeight: 800 }}>
+                            · Essai gratuit 3 mois
                           </span>
                         </div>
-                        <span style={{ backgroundColor: '#dcfce7', color: '#15803d', fontSize: '0.75rem', fontWeight: 900, padding: '4px 10px', borderRadius: 20 }}>
-                          -{discountPercent}% Remise
+                        <span style={{ fontSize: '0.75rem', color: '#64748b', display: 'block', marginTop: 4 }}>
+                          90 jours d&apos;évaluation sans engagement ni carte bancaire
                         </span>
                       </div>
+                    ) : (
+                      <>
+                        <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, flexWrap: 'wrap' }}>
+                          <span style={{ fontSize: '1.85rem', fontWeight: 900, color: '#0f172a' }}>
+                            {formatFcfa(quarterlyPrice)}
+                          </span>
+                          <span style={{ fontSize: '0.85rem', color: '#64748b', fontWeight: 700 }}>/ 3 mois (Trimestriel)</span>
+                        </div>
+
+                        {discountPercent > 0 && (
+                          <div style={{ marginTop: 8, paddingTop: 8, borderTop: '1px dashed #cbd5e1', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                            <div>
+                              <span style={{ fontSize: '0.95rem', fontWeight: 900, color: '#16a34a' }}>
+                                {formatFcfa(yearlyTotalPrice)} / an
+                              </span>
+                              <span style={{ fontSize: '0.725rem', color: '#475569', display: 'block' }}>
+                                4 trimestres • soit {formatFcfa(yearlyQuarterlyEquivalent)} / 3 mois
+                              </span>
+                            </div>
+                            <span style={{ backgroundColor: '#dcfce7', color: '#15803d', fontSize: '0.75rem', fontWeight: 900, padding: '4px 10px', borderRadius: 20, flexShrink: 0 }}>
+                              -{discountPercent}% Remise
+                            </span>
+                          </div>
+                        )}
+                      </>
                     )}
                   </div>
 
-                  {/* QUOTAS */}
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10, marginTop: 20 }}>
-                    <div style={{ backgroundColor: '#fef3c7', padding: 12, borderRadius: 12, border: '1px solid #fde68a' }}>
-                      <div style={{ fontSize: '0.7rem', color: '#92400e', fontWeight: 800 }}>LOTS / IMMEUBLES</div>
-                      <div style={{ fontSize: '1.05rem', fontWeight: 900, color: '#78350f', marginTop: 2 }}>
+                  {/* QUOTAS (6 QUOTAS COMPLETS) */}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginTop: 18 }}>
+                    <div style={{ backgroundColor: '#fef3c7', padding: 10, borderRadius: 12, border: '1px solid #fde68a' }}>
+                      <div style={{ fontSize: '0.66rem', color: '#92400e', fontWeight: 800 }}>LOTS / IMMEUBLES</div>
+                      <div style={{ fontSize: '0.98rem', fontWeight: 900, color: '#78350f', marginTop: 2 }}>
                         {(p.maxLots ?? 1) >= 9999 ? 'Illimité' : `${p.maxLots ?? 1} Max`}
                       </div>
                     </div>
-                    <div style={{ backgroundColor: '#eff6ff', padding: 12, borderRadius: 12, border: '1px solid #bfdbfe' }}>
-                      <div style={{ fontSize: '0.7rem', color: '#1e40af', fontWeight: 800 }}>BIENS LOCATIFS</div>
-                      <div style={{ fontSize: '1.05rem', fontWeight: 900, color: '#1e3a8a', marginTop: 2 }}>
+                    <div style={{ backgroundColor: '#eff6ff', padding: 10, borderRadius: 12, border: '1px solid #bfdbfe' }}>
+                      <div style={{ fontSize: '0.66rem', color: '#1e40af', fontWeight: 800 }}>BIENS LOCATIFS</div>
+                      <div style={{ fontSize: '0.98rem', fontWeight: 900, color: '#1e3a8a', marginTop: 2 }}>
                         {p.maxProperties >= 9999 ? 'Illimité' : `${p.maxProperties} Max`}
                       </div>
                     </div>
-                    <div style={{ backgroundColor: '#f0fdf4', padding: 12, borderRadius: 12, border: '1px solid #bbf7d0' }}>
-                      <div style={{ fontSize: '0.7rem', color: '#166534', fontWeight: 800 }}>LOCATAIRES</div>
-                      <div style={{ fontSize: '1.05rem', fontWeight: 900, color: '#14532d', marginTop: 2 }}>
+                    <div style={{ backgroundColor: '#f0fdf4', padding: 10, borderRadius: 12, border: '1px solid #bbf7d0' }}>
+                      <div style={{ fontSize: '0.66rem', color: '#166534', fontWeight: 800 }}>LOCATAIRES</div>
+                      <div style={{ fontSize: '0.98rem', fontWeight: 900, color: '#14532d', marginTop: 2 }}>
                         {p.maxTenants >= 9999 ? 'Illimité' : `${p.maxTenants} Max`}
+                      </div>
+                    </div>
+                    <div style={{ backgroundColor: '#f8fafc', padding: 10, borderRadius: 12, border: '1px solid #e2e8f0' }}>
+                      <div style={{ fontSize: '0.66rem', color: '#475569', fontWeight: 800 }}>COLLABORATEURS</div>
+                      <div style={{ fontSize: '0.95rem', fontWeight: 900, color: '#0f172a', marginTop: 2 }}>
+                        {extQuotas.maxStaff >= 9999 ? 'Illimité' : `${extQuotas.maxStaff} Max`}
+                      </div>
+                    </div>
+                    <div style={{ backgroundColor: '#f8fafc', padding: 10, borderRadius: 12, border: '1px solid #e2e8f0' }}>
+                      <div style={{ fontSize: '0.66rem', color: '#475569', fontWeight: 800 }}>WHATSAPP / MOIS</div>
+                      <div style={{ fontSize: '0.95rem', fontWeight: 900, color: '#0f172a', marginTop: 2 }}>
+                        {extQuotas.maxWhatsappMonthly >= 9999 ? 'Illimité' : extQuotas.maxWhatsappMonthly === 0 ? 'Désactivé' : `${extQuotas.maxWhatsappMonthly}`}
+                      </div>
+                    </div>
+                    <div style={{ backgroundColor: '#f8fafc', padding: 10, borderRadius: 12, border: '1px solid #e2e8f0' }}>
+                      <div style={{ fontSize: '0.66rem', color: '#475569', fontWeight: 800 }}>BAILLEURS (CRG)</div>
+                      <div style={{ fontSize: '0.95rem', fontWeight: 900, color: '#0f172a', marginTop: 2 }}>
+                        {extQuotas.maxLandlords >= 9999 ? 'Illimité' : extQuotas.maxLandlords === 0 ? 'Non inclus' : `${extQuotas.maxLandlords} Max`}
                       </div>
                     </div>
                   </div>
@@ -1221,6 +1284,7 @@ export default function AdminPlansPage() {
                     </label>
                     <input
                       type="number"
+                      min="0"
                       placeholder="Ex: 34900 (0 pour gratuit)"
                       value={isEditingStarter ? '0' : priceMonthlyXof}
                       onChange={(e) => setPriceMonthlyXof(e.target.value)}
@@ -1259,12 +1323,22 @@ export default function AdminPlansPage() {
                     <input
                       type="number"
                       placeholder="Ex: 20"
-                      value={yearlyDiscountPercent}
+                      value={isEditingStarter ? '0' : yearlyDiscountPercent}
                       onChange={(e) => setYearlyDiscountPercent(e.target.value)}
                       min="0"
                       max="100"
                       required
-                      style={{ width: '100%', border: '1px solid #cbd5e1', borderRadius: 10, padding: '10px 14px', fontSize: '0.9rem', outline: 'none', fontWeight: 700 }}
+                      disabled={isEditingStarter}
+                      style={{
+                        width: '100%',
+                        border: '1px solid #cbd5e1',
+                        borderRadius: 10,
+                        padding: '10px 14px',
+                        fontSize: '0.9rem',
+                        outline: 'none',
+                        fontWeight: 700,
+                        backgroundColor: isEditingStarter ? '#f1f5f9' : '#ffffff',
+                      }}
                     />
                   </div>
                 </div>
@@ -1272,9 +1346,18 @@ export default function AdminPlansPage() {
                 {/* QUOTAS VOLUMÉTRIQUES */}
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 14 }}>
                   <div>
-                    <label style={{ fontSize: '0.78rem', fontWeight: 800, color: '#0f172a', display: 'block', marginBottom: 6 }}>
-                      QUOTA LOTS (IMMEUBLES) MAX *
-                    </label>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                      <label style={{ fontSize: '0.75rem', fontWeight: 800, color: '#0f172a' }}>
+                        LOTS (IMMEUBLES) *
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setMaxLots(Number(maxLots) >= 9999 ? '5' : '9999')}
+                        style={{ fontSize: '0.68rem', fontWeight: 800, border: 'none', background: Number(maxLots) >= 9999 ? '#013E37' : '#e2e8f0', color: Number(maxLots) >= 9999 ? '#fff' : '#475569', borderRadius: 6, padding: '2px 7px', cursor: 'pointer' }}
+                      >
+                        ∞ Illimité
+                      </button>
+                    </div>
                     <input
                       type="number"
                       placeholder="Ex: 5 (9999 = illimité)"
@@ -1287,9 +1370,18 @@ export default function AdminPlansPage() {
                   </div>
 
                   <div>
-                    <label style={{ fontSize: '0.78rem', fontWeight: 800, color: '#0f172a', display: 'block', marginBottom: 6 }}>
-                      QUOTA BIENS IMMOBILIERS MAX *
-                    </label>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                      <label style={{ fontSize: '0.75rem', fontWeight: 800, color: '#0f172a' }}>
+                        BIENS LOCATIFS *
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setMaxProperties(Number(maxProperties) >= 9999 ? '15' : '9999')}
+                        style={{ fontSize: '0.68rem', fontWeight: 800, border: 'none', background: Number(maxProperties) >= 9999 ? '#013E37' : '#e2e8f0', color: Number(maxProperties) >= 9999 ? '#fff' : '#475569', borderRadius: 6, padding: '2px 7px', cursor: 'pointer' }}
+                      >
+                        ∞ Illimité
+                      </button>
+                    </div>
                     <input
                       type="number"
                       placeholder="Ex: 15 (9999 = illimité)"
@@ -1302,9 +1394,18 @@ export default function AdminPlansPage() {
                   </div>
 
                   <div>
-                    <label style={{ fontSize: '0.78rem', fontWeight: 800, color: '#0f172a', display: 'block', marginBottom: 6 }}>
-                      QUOTA LOCATAIRES ACTIFS MAX *
-                    </label>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                      <label style={{ fontSize: '0.75rem', fontWeight: 800, color: '#0f172a' }}>
+                        LOCATAIRES ACTIFS *
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setMaxTenants(Number(maxTenants) >= 9999 ? '15' : '9999')}
+                        style={{ fontSize: '0.68rem', fontWeight: 800, border: 'none', background: Number(maxTenants) >= 9999 ? '#013E37' : '#e2e8f0', color: Number(maxTenants) >= 9999 ? '#fff' : '#475569', borderRadius: 6, padding: '2px 7px', cursor: 'pointer' }}
+                      >
+                        ∞ Illimité
+                      </button>
+                    </div>
                     <input
                       type="number"
                       placeholder="Ex: 15 (9999 = illimité)"
@@ -1320,9 +1421,18 @@ export default function AdminPlansPage() {
                 {/* QUOTAS ÉTENDUS (ÉQUIPE, WHATSAPP MENSUEL, BAILLEURS) */}
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 16 }}>
                   <div>
-                    <label style={{ fontSize: '0.78rem', fontWeight: 800, color: '#0f172a', display: 'block', marginBottom: 6 }}>
-                      COLLABORATEURS ÉQUIPE MAX *
-                    </label>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                      <label style={{ fontSize: '0.75rem', fontWeight: 800, color: '#0f172a' }}>
+                        COLLABORATEURS *
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setMaxStaff(Number(maxStaff) >= 9999 ? '2' : '9999')}
+                        style={{ fontSize: '0.68rem', fontWeight: 800, border: 'none', background: Number(maxStaff) >= 9999 ? '#013E37' : '#e2e8f0', color: Number(maxStaff) >= 9999 ? '#fff' : '#475569', borderRadius: 6, padding: '2px 7px', cursor: 'pointer' }}
+                      >
+                        ∞ Illimité
+                      </button>
+                    </div>
                     <input
                       type="number"
                       placeholder="Ex: 2 (9999 = illimité)"
@@ -1335,9 +1445,18 @@ export default function AdminPlansPage() {
                   </div>
 
                   <div>
-                    <label style={{ fontSize: '0.78rem', fontWeight: 800, color: '#0f172a', display: 'block', marginBottom: 6 }}>
-                      RELANCES WHATSAPP / MOIS *
-                    </label>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                      <label style={{ fontSize: '0.75rem', fontWeight: 800, color: '#0f172a' }}>
+                        WHATSAPP / MOIS *
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setMaxWhatsappMonthly(Number(maxWhatsappMonthly) >= 9999 ? '100' : '9999')}
+                        style={{ fontSize: '0.68rem', fontWeight: 800, border: 'none', background: Number(maxWhatsappMonthly) >= 9999 ? '#013E37' : '#e2e8f0', color: Number(maxWhatsappMonthly) >= 9999 ? '#fff' : '#475569', borderRadius: 6, padding: '2px 7px', cursor: 'pointer' }}
+                      >
+                        ∞ Illimité
+                      </button>
+                    </div>
                     <input
                       type="number"
                       placeholder="Ex: 100 (9999 = illimité)"
@@ -1350,9 +1469,18 @@ export default function AdminPlansPage() {
                   </div>
 
                   <div>
-                    <label style={{ fontSize: '0.78rem', fontWeight: 800, color: '#0f172a', display: 'block', marginBottom: 6 }}>
-                      BAILLEURS MANDANTS MAX *
-                    </label>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                      <label style={{ fontSize: '0.75rem', fontWeight: 800, color: '#0f172a' }}>
+                        BAILLEURS (CRG) *
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setMaxLandlords(Number(maxLandlords) >= 9999 ? '5' : '9999')}
+                        style={{ fontSize: '0.68rem', fontWeight: 800, border: 'none', background: Number(maxLandlords) >= 9999 ? '#013E37' : '#e2e8f0', color: Number(maxLandlords) >= 9999 ? '#fff' : '#475569', borderRadius: 6, padding: '2px 7px', cursor: 'pointer' }}
+                      >
+                        ∞ Illimité
+                      </button>
+                    </div>
                     <input
                       type="number"
                       placeholder="Ex: 5 (9999 = illimité)"
@@ -1367,21 +1495,47 @@ export default function AdminPlansPage() {
 
                 {/* FEATURE SELECTOR SECTION 1: SOFTWARE ENFORCED */}
                 <div style={{ border: '1px solid #bbf7d0', borderRadius: 14, padding: 18, backgroundColor: '#f0fdf4' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 4 }}>
                     <div style={{ fontSize: '0.875rem', fontWeight: 900, color: '#166534', display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <Cpu size={16} /> 1. Modules Applicatifs & Automatisations
+                      <Cpu size={16} /> 1. Modules Applicatifs & Automatisations ({softwareEnforcedFeatures.filter((f) => selectedFeatures.includes(f.code)).length}/{softwareEnforcedFeatures.length})
                     </div>
-                    <span style={{
-                      fontSize: '0.7rem',
-                      fontWeight: 800,
-                      padding: '3px 8px',
-                      borderRadius: 4,
-                      backgroundColor: '#ffffff',
-                      color: '#15803d',
-                      border: '1px solid #86efac'
-                    }}>
-                      Contrôle Logiciel Actif
-                    </span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const allCodes = softwareEnforcedFeatures.map((f) => f.code);
+                          const allSelected = allCodes.every((c) => selectedFeatures.includes(c));
+                          setSelectedFeatures((prev) =>
+                            allSelected
+                              ? prev.filter((c) => !allCodes.includes(c))
+                              : Array.from(new Set([...prev, ...allCodes]))
+                          );
+                        }}
+                        style={{
+                          fontSize: '0.72rem',
+                          fontWeight: 800,
+                          padding: '3px 9px',
+                          borderRadius: 6,
+                          backgroundColor: '#ffffff',
+                          color: '#013E37',
+                          border: '1px solid #86efac',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {softwareEnforcedFeatures.every((f) => selectedFeatures.includes(f.code)) ? 'Tout décocher' : 'Tout cocher'}
+                      </button>
+                      <span style={{
+                        fontSize: '0.7rem',
+                        fontWeight: 800,
+                        padding: '3px 8px',
+                        borderRadius: 4,
+                        backgroundColor: '#ffffff',
+                        color: '#15803d',
+                        border: '1px solid #86efac'
+                      }}>
+                        Contrôle Logiciel Actif
+                      </span>
+                    </div>
                   </div>
                   <p style={{ fontSize: '0.75rem', color: '#166534', margin: '0 0 12px 0' }}>
                     Ces fonctionnalités activent ou restreignent directement les écrans, boutons et endpoints d'API dans l'application.
@@ -1486,21 +1640,24 @@ export default function AdminPlansPage() {
                 </div>
 
                 {/* IS RECOMMENDED TOGGLE */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, backgroundColor: '#fffbeb', border: '1px solid #fde68a', padding: 14, borderRadius: 14 }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, backgroundColor: isEditingBlocked ? '#f8fafc' : '#fffbeb', border: `1px solid ${isEditingBlocked ? '#e2e8f0' : '#fde68a'}`, padding: 14, borderRadius: 14, opacity: isEditingBlocked ? 0.7 : 1 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                     <input
                       type="checkbox"
                       id="recToggle"
-                      checked={isRecommended}
+                      checked={isEditingBlocked ? false : isRecommended}
+                      disabled={isEditingBlocked}
                       onChange={(e) => setIsRecommended(e.target.checked)}
                       style={{ width: 18, height: 18, accentColor: '#d97706' }}
                     />
-                    <label htmlFor="recToggle" style={{ fontSize: '0.85rem', fontWeight: 800, color: '#b45309', cursor: 'pointer' }}>
-                      Mettre en avant cette formule comme "RECOMMANDÉE" (Badge Doré ⭐)
+                    <label htmlFor="recToggle" style={{ fontSize: '0.85rem', fontWeight: 800, color: isEditingBlocked ? '#64748b' : '#b45309', cursor: isEditingBlocked ? 'not-allowed' : 'pointer' }}>
+                      Mettre en avant cette formule comme &quot;RECOMMANDÉE&quot; (Badge Doré ⭐)
                     </label>
                   </div>
-                  <span style={{ fontSize: '0.74rem', color: '#92400e', paddingLeft: 30 }}>
-                    Règle SaaS : Une seule formule peut être recommandée à la fois. Cocher cette case retirera automatiquement la recommandation des autres formules.
+                  <span style={{ fontSize: '0.74rem', color: isEditingBlocked ? '#64748b' : '#92400e', paddingLeft: 30 }}>
+                    {isEditingBlocked
+                      ? 'Cette formule est bloquée/archivée. Débloquez-la d’abord pour pouvoir la recommander.'
+                      : 'Règle SaaS : Une seule formule peut être recommandée à la fois. Cocher cette case retirera automatiquement la recommandation des autres formules.'}
                   </span>
                 </div>
 

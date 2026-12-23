@@ -219,14 +219,38 @@ export default function SubscriptionPage() {
     return FEATURE_LABELS[feat] || feat;
   };
 
-  const getPlanFeatures = (plan: any): string[] => {
+  const getRawPlanFeatures = (plan: any): string[] => {
     if (!plan) return [];
     if (Array.isArray(plan.features)) return plan.features;
     try {
-      return JSON.parse(plan.features || '[]');
+      const parsed = JSON.parse(plan.features || '[]');
+      return Array.isArray(parsed) ? parsed : [];
     } catch {
       return [];
     }
+  };
+
+  // Filtre strictement les jetons techniques quota:* pour ne jamais les exposer bruts dans la liste client
+  const getPlanFeatures = (plan: any): string[] => {
+    return getRawPlanFeatures(plan).filter((f) => typeof f === 'string' && !f.startsWith('quota:'));
+  };
+
+  const getPlanExtendedQuotaSummary = (plan: any) => {
+    const raw = getRawPlanFeatures(plan);
+    const code = (plan?.code || '').toLowerCase();
+    const isExp = code.includes('expert') || code.includes('agency');
+    const isPro = code.includes('pro');
+    const getVal = (key: string, fallback: number) => {
+      const tok = raw.find((f) => typeof f === 'string' && f.startsWith(`quota:${key}:`));
+      if (!tok) return fallback;
+      const n = Number(tok.split(':')[2]);
+      return Number.isFinite(n) ? n : fallback;
+    };
+    return {
+      maxStaff: getVal('staff', isExp ? 9999 : isPro ? 2 : 1),
+      maxWhatsappMonthly: getVal('whatsapp', isExp ? 1000 : isPro ? 100 : 0),
+      maxLandlords: getVal('landlords', isExp ? 9999 : isPro ? 5 : 0),
+    };
   };
 
   // Calculate price dynamically based on plan & cycle (priceMonthlyXof = tarif pour 3 mois)
@@ -1178,6 +1202,7 @@ export default function SubscriptionPage() {
                 const isRecommended = plan.isRecommended || plan.code === 'pro';
                 const price = calculatePlanPrice(plan, billingCycle);
                 const features = getPlanFeatures(plan);
+                const extQuotas = getPlanExtendedQuotaSummary(plan);
 
                 return (
                   <div
@@ -1262,6 +1287,22 @@ export default function SubscriptionPage() {
                           <Check size={16} color="var(--success)" style={{ flexShrink: 0 }} />
                           <span><strong>{plan.maxTenants >= 9999 ? 'Locataires illimités' : `Jusqu’à ${plan.maxTenants} locataires`}</strong> actifs</span>
                         </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <Check size={16} color="var(--success)" style={{ flexShrink: 0 }} />
+                          <span><strong>{extQuotas.maxStaff >= 9999 ? 'Collaborateurs illimités' : extQuotas.maxStaff === 1 ? '1 compte titulaire' : `Jusqu’à ${extQuotas.maxStaff} collaborateurs`}</strong> (équipe)</span>
+                        </div>
+                        {extQuotas.maxWhatsappMonthly > 0 && (
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <Check size={16} color="var(--success)" style={{ flexShrink: 0 }} />
+                            <span><strong>{extQuotas.maxWhatsappMonthly >= 9999 ? 'Relances WhatsApp illimitées' : `${extQuotas.maxWhatsappMonthly} relances WhatsApp / mois`}</strong></span>
+                          </div>
+                        )}
+                        {extQuotas.maxLandlords > 0 && (
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <Check size={16} color="var(--success)" style={{ flexShrink: 0 }} />
+                            <span><strong>{extQuotas.maxLandlords >= 9999 ? 'Bailleurs mandants illimités' : `Jusqu’à ${extQuotas.maxLandlords} bailleurs mandants`}</strong> (CRG)</span>
+                          </div>
+                        )}
                         {features.map((feat: string, fIdx: number) => (
                           <div key={fIdx} style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                             <Check size={16} color="var(--success)" style={{ flexShrink: 0 }} />
