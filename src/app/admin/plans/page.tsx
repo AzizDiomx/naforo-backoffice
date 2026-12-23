@@ -223,7 +223,7 @@ export default function AdminPlansPage() {
   const [name, setName] = useState('');
   const [code, setCode] = useState('');
   const [description, setDescription] = useState('');
-  const [priceMonthlyXof, setPriceMonthlyXof] = useState<string>('24900');
+  const [priceMonthlyXof, setPriceMonthlyXof] = useState<string>('34900');
   const [yearlyDiscountPercent, setYearlyDiscountPercent] = useState<string>('20');
   const [maxLots, setMaxLots] = useState<string>('5');
   const [maxProperties, setMaxProperties] = useState<string>('15');
@@ -268,7 +268,7 @@ export default function AdminPlansPage() {
     setName('');
     setCode('');
     setDescription('');
-    setPriceMonthlyXof('24900');
+    setPriceMonthlyXof('34900');
     setYearlyDiscountPercent('20');
     setMaxLots('5');
     setMaxProperties('15');
@@ -418,7 +418,7 @@ export default function AdminPlansPage() {
               Gestion Globale des Offres & Tarifs
             </h1>
             <p style={{ color: '#475569', fontSize: '0.9rem', marginTop: 4 }}>
-              Définissez le prix mensuel, les remises annuelles, les quotas de biens et configurez les modules actifs et engagements SLA par formule.
+              Définissez le prix trimestriel (pour 3 mois), les remises annuelles (4 trimestres), les quotas de biens et configurez les modules actifs par formule.
             </p>
           </div>
 
@@ -638,9 +638,10 @@ export default function AdminPlansPage() {
             return true;
           }).map((p) => {
             const isBlocked = p.isActive === false;
-            const monthlyPrice = Number(p.priceMonthlyXof || 0);
+            const quarterlyPrice = Number(p.priceMonthlyXof || 0);
             const discountPercent = Number(p.yearlyDiscountPercent ?? 20);
-            const yearlyMonthlyPrice = Math.round(monthlyPrice * (1 - discountPercent / 100));
+            const yearlyTotalPrice = Math.round(quarterlyPrice * 4 * (1 - discountPercent / 100));
+            const yearlyQuarterlyEquivalent = Math.round(yearlyTotalPrice / 4);
             
             let featureArray: string[] = [];
             try {
@@ -769,18 +770,20 @@ export default function AdminPlansPage() {
                   <div style={{ marginTop: 20, padding: 16, backgroundColor: '#f8fafc', borderRadius: 16, border: '1px solid #e2e8f0' }}>
                     <div style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
                       <span style={{ fontSize: '1.85rem', fontWeight: 900, color: '#0f172a' }}>
-                        {formatFcfa(monthlyPrice)}
+                        {formatFcfa(quarterlyPrice)}
                       </span>
-                      <span style={{ fontSize: '0.85rem', color: '#64748b', fontWeight: 700 }}>/ mois (Mensuel)</span>
+                      <span style={{ fontSize: '0.85rem', color: '#64748b', fontWeight: 700 }}>/ 3 mois (Trimestriel)</span>
                     </div>
 
-                    {discountPercent > 0 && monthlyPrice > 0 && (
+                    {discountPercent > 0 && quarterlyPrice > 0 && (
                       <div style={{ marginTop: 8, paddingTop: 8, borderTop: '1px dashed #cbd5e1', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                         <div>
                           <span style={{ fontSize: '0.95rem', fontWeight: 900, color: '#16a34a' }}>
-                            {formatFcfa(yearlyMonthlyPrice)} / mois
+                            {formatFcfa(yearlyTotalPrice)} / an
                           </span>
-                          <span style={{ fontSize: '0.725rem', color: '#475569', display: 'block' }}>en facturation annuelle</span>
+                          <span style={{ fontSize: '0.725rem', color: '#475569', display: 'block' }}>
+                            4 trimestres • soit {formatFcfa(yearlyQuarterlyEquivalent)} / 3 mois
+                          </span>
                         </div>
                         <span style={{ backgroundColor: '#dcfce7', color: '#15803d', fontSize: '0.75rem', fontWeight: 900, padding: '4px 10px', borderRadius: 20 }}>
                           -{discountPercent}% Remise
@@ -1210,15 +1213,15 @@ export default function AdminPlansPage() {
                   />
                 </div>
 
-                {/* PRIX MENSUEL & REMISE ANNUELLE */}
+                {/* PRIX TRIMESTRIEL (3 MOIS) & REMISE ANNUELLE */}
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
                   <div>
                     <label style={{ fontSize: '0.8rem', fontWeight: 800, color: '#0f172a', display: 'block', marginBottom: 6 }}>
-                      PRIX MENSUEL (FCFA / MOIS) *
+                      PRIX TRIMESTRIEL (FCFA / 3 MOIS) *
                     </label>
                     <input
                       type="number"
-                      placeholder="Ex: 24900 (0 pour gratuit)"
+                      placeholder="Ex: 34900 (0 pour gratuit)"
                       value={isEditingStarter ? '0' : priceMonthlyXof}
                       onChange={(e) => setPriceMonthlyXof(e.target.value)}
                       required
@@ -1234,9 +1237,17 @@ export default function AdminPlansPage() {
                         backgroundColor: isEditingStarter ? '#f1f5f9' : '#ffffff'
                       }}
                     />
-                    {isEditingStarter && (
+                    {isEditingStarter ? (
                       <span style={{ fontSize: '0.72rem', color: '#166534', fontWeight: 700, marginTop: 4, display: 'block' }}>
-                        ● Gratuité obligatoire (0 FCFA) pour l'offre Starter
+                        ● Gratuité obligatoire (0 FCFA) pour l&apos;offre Starter
+                      </span>
+                    ) : (
+                      <span style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: 600, marginTop: 4, display: 'block' }}>
+                        Annuel calculé : 4 × tarif − {yearlyDiscountPercent || 0}% ={' '}
+                        <strong>
+                          {formatFcfa(Math.round(Number(priceMonthlyXof || 0) * 4 * (1 - Number(yearlyDiscountPercent || 0) / 100)))}
+                        </strong>{' '}
+                        / an
                       </span>
                     )}
                   </div>

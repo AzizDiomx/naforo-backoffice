@@ -703,7 +703,7 @@ export default function AdminSubscriptionsPage() {
                         alignItems: 'center',
                         gap: 4
                       }}>
-                        {isYearly ? '⭐ Facturation Annuelle (-20%)' : 'Facturation Mensuelle'}
+                        {isYearly ? '⭐ Facturation Annuelle (12 mois · -20%)' : 'Facturation Trimestrielle (3 mois)'}
                       </span>
                     </div>
 
@@ -994,7 +994,7 @@ export default function AdminSubscriptionsPage() {
                   <div>
                     <span style={{ color: '#64748b', fontSize: '0.725rem', fontWeight: 800, display: 'block' }}>CYCLE & DURÉE</span>
                     <strong style={{ color: '#0f172a' }}>
-                      {validatingPayment.billingCycle === 'yearly' ? '365 jours (Annuel)' : '30 jours (Mensuel)'}
+                      {validatingPayment.billingCycle === 'yearly' ? '365 jours (Annuel · 12 mois)' : '90 jours (Trimestriel · 3 mois)'}
                     </strong>
                   </div>
                   <div>

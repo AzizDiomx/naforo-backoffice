@@ -51,8 +51,8 @@ export default function SubscriptionPage() {
   // Tabs: 'overview' | 'plans' | 'invoices' | 'data'
   const [activeTab, setActiveTab] = useState<'overview' | 'plans' | 'invoices' | 'data'>('overview');
 
-  // Plan Selection & Checkout Modal
-  const [billingCycle, setBillingCycle] = useState<'monthly' | 'yearly'>('yearly');
+  // Plan Selection & Checkout Modal (Trimestriel 3 mois ou Annuel 12 mois)
+  const [billingCycle, setBillingCycle] = useState<'quarterly' | 'yearly'>('quarterly');
   const [selectedPlanForCheckout, setSelectedPlanForCheckout] = useState<any | null>(null);
   const [showCheckoutModal, setShowCheckoutModal] = useState(false);
 
@@ -229,17 +229,17 @@ export default function SubscriptionPage() {
     }
   };
 
-  // Calculate price dynamically based on plan & cycle
-  const calculatePlanPrice = (plan: any, cycle: 'monthly' | 'yearly') => {
+  // Calculate price dynamically based on plan & cycle (priceMonthlyXof = tarif pour 3 mois)
+  const calculatePlanPrice = (plan: any, cycle: 'quarterly' | 'yearly') => {
     if (!plan) return 0;
-    const baseMonthly = Number(plan.priceMonthlyXof || 0);
-    if (baseMonthly === 0) return 0;
+    const baseQuarterly = Number(plan.priceMonthlyXof || 0);
+    if (baseQuarterly === 0) return 0;
 
-    const discountPercent = Number(plan.yearlyDiscountPercent || 20);
+    const discountPercent = Number(plan.yearlyDiscountPercent ?? 20);
     if (cycle === 'yearly') {
-      return baseMonthly * 12 * (1 - discountPercent / 100);
+      return Math.round(baseQuarterly * 4 * (1 - discountPercent / 100));
     }
-    return baseMonthly;
+    return Math.round(baseQuarterly);
   };
 
   // Open Checkout for a chosen plan
@@ -396,14 +396,14 @@ export default function SubscriptionPage() {
     }
   };
 
-  // Calculations for agency comparison (dynamically aligned with Pro plan price)
+  // Calculations for agency comparison (dynamically aligned with Pro quarterly plan price × 4 - 20%)
   const proPlanFromApi = plans.find((p) => (p.code || '').toLowerCase() === 'pro');
-  const proMonthlyBase = Number(proPlanFromApi?.priceMonthlyXof || 24900);
+  const proQuarterlyBase = Number(proPlanFromApi?.priceMonthlyXof || 34900);
   const proDiscount = Number(proPlanFromApi?.yearlyDiscountPercent ?? 20);
   const totalMonthlyRent = calcPropertyCount * calcAvgRent;
   const agencyMonthlyCost = totalMonthlyRent * 0.08; // 8% frais de gestion moyen
   const agencyYearlyCost = agencyMonthlyCost * 12;
-  const naforoYearlyCost = Math.round(proMonthlyBase * 12 * (1 - proDiscount / 100)); // Formule Pro (239 040 FCFA / an)
+  const naforoYearlyCost = Math.round(proQuarterlyBase * 4 * (1 - proDiscount / 100)); // 4 trimestres - remise annuelle
   const yearlySavings = Math.max(0, agencyYearlyCost - naforoYearlyCost);
 
   const remainingDays = mySub?.daysRemaining !== undefined ? mySub.daysRemaining : 0;
@@ -1120,20 +1120,20 @@ export default function SubscriptionPage() {
               }}>
                 <button
                   type="button"
-                  onClick={() => setBillingCycle('monthly')}
+                  onClick={() => setBillingCycle('quarterly')}
                   style={{
                     padding: '8px 18px',
                     borderRadius: '8px',
                     border: 'none',
-                    backgroundColor: billingCycle === 'monthly' ? 'var(--primary)' : 'transparent',
-                    color: billingCycle === 'monthly' ? '#ffffff' : 'var(--text-muted)',
+                    backgroundColor: billingCycle === 'quarterly' ? 'var(--primary)' : 'transparent',
+                    color: billingCycle === 'quarterly' ? '#ffffff' : 'var(--text-muted)',
                     fontSize: '0.8125rem',
                     fontWeight: 700,
                     cursor: 'pointer',
                     transition: 'all 0.15s ease'
                   }}
                 >
-                  Facturation Mensuelle
+                  Facturation Trimestrielle (3 mois)
                 </button>
                 <button
                   type="button"
@@ -1153,14 +1153,16 @@ export default function SubscriptionPage() {
                     transition: 'all 0.15s ease'
                   }}
                 >
-                  <span>Facturation Annuelle</span>
+                  <span>Facturation Annuelle (12 mois)</span>
                   <span style={{ backgroundColor: 'var(--success)', color: '#ffffff', fontSize: '0.6875rem', padding: '2px 6px', borderRadius: '9999px', fontWeight: 800 }}>
                     -20% Remise
                   </span>
                 </button>
               </div>
               <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                {billingCycle === 'yearly' ? 'Profitez de 2 mois offerts sur l’ensemble des forfaits annuels !' : 'Paiement mois par mois sans engagement à long terme.'}
+                {billingCycle === 'yearly'
+                  ? 'Économisez 20% sur 4 trimestres (12 mois complets) !'
+                  : 'Renouvellement souple tous les 3 mois (90 jours d’accès).'}
               </span>
             </div>
 
@@ -1232,12 +1234,16 @@ export default function SubscriptionPage() {
                             {formatFcfa(price)}
                           </span>
                           <span style={{ fontSize: '0.8125rem', color: 'var(--text-muted)' }}>
-                            {billingCycle === 'yearly' ? '/ an' : '/ mois'}
+                            {Number(plan.priceMonthlyXof) === 0
+                              ? '/ 3 mois d’essai'
+                              : billingCycle === 'yearly'
+                              ? '/ an (12 mois)'
+                              : '/ 3 mois'}
                           </span>
                         </div>
                         {billingCycle === 'yearly' && Number(plan.priceMonthlyXof) > 0 && (
                           <span style={{ fontSize: '0.75rem', color: 'var(--success)', fontWeight: 600 }}>
-                            Soit {formatFcfa(Math.round(price / 12))} / mois
+                            Soit {formatFcfa(Math.round(price / 4))} / 3 mois (-{Number(plan.yearlyDiscountPercent ?? 20)}%)
                           </span>
                         )}
                       </div>
@@ -1338,7 +1344,7 @@ export default function SubscriptionPage() {
                       <td style={{ padding: '14px 20px', fontSize: '0.875rem' }}>
                         <span>{p.subscription?.plan?.name || 'Abonnement'}</span>
                         <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                          {p.billingCycle === 'yearly' ? 'Annuel (-20%)' : 'Mensuel'}
+                          {p.billingCycle === 'yearly' ? 'Annuel (12 mois · -20%)' : 'Trimestriel (3 mois)'}
                         </div>
                       </td>
                       <td style={{ padding: '14px 20px', fontSize: '0.9375rem', fontWeight: 700 }}>
@@ -1485,7 +1491,9 @@ export default function SubscriptionPage() {
             }}>
               <div>
                 <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>
-                  CYCLE : {billingCycle === 'yearly' ? 'ANNUEL (12 MOIS, -20%)' : 'MENSUEL (30 JOURS)'}
+                  CYCLE : {billingCycle === 'yearly'
+                    ? `ANNUEL (12 MOIS, -${Number(selectedPlanForCheckout.yearlyDiscountPercent ?? 20)}%)`
+                    : 'TRIMESTRIEL (3 MOIS / 90 JOURS)'}
                 </span>
                 <div style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--primary)' }}>
                   {formatFcfa(calculatePlanPrice(selectedPlanForCheckout, billingCycle))}
