@@ -1,34 +1,38 @@
 ﻿'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import Layout from '@/components/Layout';
-import { 
-  History, 
-  Search, 
-  Filter, 
-  ShieldCheck, 
-  FileText, 
-  Download, 
-  Eye, 
-  User, 
-  Building2, 
-  Clock, 
+import Pagination from '@/components/Pagination';
+import {
+  History,
+  Search,
+  Filter,
+  ShieldCheck,
+  Download,
+  Eye,
+  Building2,
+  Clock,
   Activity,
-  CheckCircle2,
   RefreshCw,
   X,
   Database,
-  Lock
+  Calendar,
+  Copy,
+  Check,
+  AlertCircle,
+  RotateCcw,
+  Layers,
+  Globe,
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, ApiError } from '@/lib/api';
 
 interface AuditLogItem {
   id: string;
   action: string;
   entityType: string;
-  entityId?: string;
-  ipAddress?: string;
-  userAgent?: string;
+  entityId?: string | null;
+  ipAddress?: string | null;
+  userAgent?: string | null;
   oldData?: any;
   newData?: any;
   createdAt: string;
@@ -38,425 +42,708 @@ interface AuditLogItem {
     lastName: string;
     email: string;
     role: string;
-  };
+  } | null;
   organization?: {
     id: string;
     name: string;
-  };
+  } | null;
 }
 
-const MOCK_AUDIT_LOGS: AuditLogItem[] = [
-  {
-    id: 'log-101',
-    action: 'PAYMENT_VALIDATED',
-    entityType: 'Payment',
-    entityId: 'PAY-2026-0042',
-    ipAddress: '41.207.214.12',
-    userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4)',
-    createdAt: '2026-07-23T19:28:14.000Z',
-    user: {
-      id: 'u-1',
-      firstName: 'Kouassi',
-      lastName: 'KOUAMÉ',
-      email: 'kouame.b@gmail.com',
-      role: 'admin'
-    },
-    organization: {
-      id: 'org-1',
-      name: 'Naforo Immobilier Abidjan'
-    },
-    oldData: { status: 'pending', amount: 250000 },
-    newData: { status: 'validated', validatedAt: '2026-07-23T19:28:14.000Z', validatedBy: 'u-1' }
-  },
-  {
-    id: 'log-102',
-    action: 'CONTRACT_CREATED',
-    entityType: 'Contract',
-    entityId: 'BLW-2026-07-089',
-    ipAddress: '154.73.12.89',
-    userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)',
-    createdAt: '2026-07-23T18:14:02.000Z',
-    user: {
-      id: 'u-2',
-      firstName: 'Awa',
-      lastName: 'DIABATÉ',
-      email: 'a.diabate@agence-cocody.ci',
-      role: 'manager'
-    },
-    organization: {
-      id: 'org-2',
-      name: 'Agence Immobilière Cocody Golf'
-    },
-    oldData: null,
-    newData: { contractNumber: 'BLW-2026-07-089', rentAmount: 350000, tenantId: 'ten-44' }
-  },
-  {
-    id: 'log-103',
-    action: 'BROADCAST_NOTIFICATION',
-    entityType: 'Notification',
-    entityId: 'notif-bc-09',
-    ipAddress: '160.155.44.10',
-    userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
-    createdAt: '2026-07-23T17:05:44.000Z',
-    user: {
-      id: 'u-super',
-      firstName: 'Super',
-      lastName: 'ADMIN',
-      email: 'superadmin@naforo.ci',
-      role: 'super_admin'
-    },
-    organization: {
-      id: 'org-global',
-      name: 'PLATEFORME Naforo SAAS'
-    },
-    oldData: null,
-    newData: { target: 'all', title: 'Mise à jour v2.4 déployée avec succès', recipientsCount: 452 }
-  },
-  {
-    id: 'log-104',
-    action: 'TENANT_REGISTERED',
-    entityType: 'TenantProfile',
-    entityId: 'ten-99',
-    ipAddress: '197.234.221.5',
-    userAgent: 'Mozilla/5.0 (Linux; Android 14; SM-G998B)',
-    createdAt: '2026-07-23T15:42:10.000Z',
-    user: {
-      id: 'u-3',
-      firstName: 'Armand',
-      lastName: 'KOFFI',
-      email: 'a.koffi@yahoo.fr',
-      role: 'tenant'
-    },
-    organization: {
-      id: 'org-1',
-      name: 'Naforo Immobilier Abidjan'
-    },
-    oldData: null,
-    newData: { phone: '+2250708091011', nationalId: 'CI-2024-884920' }
-  },
-  {
-    id: 'log-105',
-    action: 'PROPERTY_UPDATED',
-    entityType: 'Property',
-    entityId: 'prop-302',
-    ipAddress: '41.207.214.12',
-    userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)',
-    createdAt: '2026-07-23T14:19:30.000Z',
-    user: {
-      id: 'u-1',
-      firstName: 'Kouassi',
-      lastName: 'KOUAMÉ',
-      email: 'kouame.b@gmail.com',
-      role: 'admin'
-    },
-    organization: {
-      id: 'org-1',
-      name: 'Naforo Immobilier Abidjan'
-    },
-    oldData: { rentAmount: 220000, status: 'available' },
-    newData: { rentAmount: 250000, status: 'occupied' }
-  }
-];
+interface AuditSummary {
+  totalAll: number;
+  last24hCount: number;
+  latestEvent: {
+    action: string;
+    entityType: string;
+    createdAt: string;
+  } | null;
+}
+
+type PeriodPreset = 'all' | 'today' | '7d' | '30d';
 
 export default function AuditLogsPage() {
-  const [logs, setLogs] = useState<AuditLogItem[]>(MOCK_AUDIT_LOGS);
-  const [loading, setLoading] = useState<boolean>(false);
-  const [search, setSearch] = useState<string>('');
+  const [logs, setLogs] = useState<AuditLogItem[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [exporting, setExporting] = useState<boolean>(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // Filtres & Recherche
+  const [searchInput, setSearchInput] = useState<string>('');
+  const [debouncedSearch, setDebouncedSearch] = useState<string>('');
   const [actionFilter, setActionFilter] = useState<string>('all');
   const [entityFilter, setEntityFilter] = useState<string>('all');
+  const [periodFilter, setPeriodFilter] = useState<PeriodPreset>('all');
+
+  // Pagination serveur
+  const [page, setPage] = useState<number>(1);
+  const [pageSize, setPageSize] = useState<number>(25);
+  const [totalItems, setTotalItems] = useState<number>(0);
+  const [totalPages, setTotalPages] = useState<number>(1);
+
+  // Métadonnées & KPIs dynamiques
+  const [summary, setSummary] = useState<AuditSummary>({
+    totalAll: 0,
+    last24hCount: 0,
+    latestEvent: null,
+  });
+  const [availableActions, setAvailableActions] = useState<string[]>([]);
+  const [availableEntities, setAvailableEntities] = useState<string[]>([]);
+
+  // Inspection JSON
   const [selectedLog, setSelectedLog] = useState<AuditLogItem | null>(null);
+  const [copiedJson, setCopiedJson] = useState<boolean>(false);
 
+  // Debounce de la recherche (300 ms) et remise à page 1
   useEffect(() => {
-    fetchLogs();
-  }, []);
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(searchInput.trim());
+      setPage(1);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [searchInput]);
 
-  const fetchLogs = async () => {
+  const computeDateRange = (period: PeriodPreset): { dateFrom?: string; dateTo?: string } => {
+    if (period === 'all') return {};
+    const now = new Date();
+    if (period === 'today') {
+      const start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+      return { dateFrom: start.toISOString(), dateTo: now.toISOString() };
+    }
+    const days = period === '7d' ? 7 : 30;
+    const from = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
+    return { dateFrom: from.toISOString(), dateTo: now.toISOString() };
+  };
+
+  const buildQueryParams = useCallback(
+    (targetPage: number, targetLimit: number) => {
+      const params = new URLSearchParams();
+      params.set('page', String(targetPage));
+      params.set('limit', String(targetLimit));
+      if (debouncedSearch) params.set('search', debouncedSearch);
+      if (actionFilter && actionFilter !== 'all') params.set('action', actionFilter);
+      if (entityFilter && entityFilter !== 'all') params.set('entityType', entityFilter);
+      const { dateFrom, dateTo } = computeDateRange(periodFilter);
+      if (dateFrom) params.set('dateFrom', dateFrom);
+      if (dateTo) params.set('dateTo', dateTo);
+      return params.toString();
+    },
+    [debouncedSearch, actionFilter, entityFilter, periodFilter]
+  );
+
+  const fetchLogs = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
-      const res = await api.get('/admin/audit-logs');
-      if (res && Array.isArray(res)) {
-        setLogs(res.length > 0 ? res : MOCK_AUDIT_LOGS);
-      } else if (res && res.data && Array.isArray(res.data)) {
-        setLogs(res.data.length > 0 ? res.data : MOCK_AUDIT_LOGS);
+      const query = buildQueryParams(page, pageSize);
+      const res: any = await api.get(`/admin/audit-logs?${query}`);
+
+      if (res && Array.isArray(res.data)) {
+        setLogs(res.data);
+        setTotalItems(Number(res.meta?.total ?? res.data.length));
+        setTotalPages(Math.max(1, Number(res.meta?.totalPages ?? 1)));
+        if (res.summary) {
+          setSummary(res.summary);
+        }
+        if (res.filters) {
+          setAvailableActions(Array.isArray(res.filters.actions) ? res.filters.actions : []);
+          setAvailableEntities(Array.isArray(res.filters.entityTypes) ? res.filters.entityTypes : []);
+        }
+      } else if (Array.isArray(res)) {
+        setLogs(res);
+        setTotalItems(res.length);
+        setTotalPages(1);
+      } else {
+        setLogs([]);
+        setTotalItems(0);
+        setTotalPages(1);
       }
-    } catch {
-      setLogs(MOCK_AUDIT_LOGS);
+    } catch (err: any) {
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : "Impossible de charger les journaux d'audit. Vérifiez vos privilèges SuperAdmin."
+      );
+      setLogs([]);
     } finally {
       setLoading(false);
     }
+  }, [buildQueryParams, page, pageSize]);
+
+  useEffect(() => {
+    fetchLogs();
+  }, [fetchLogs]);
+
+  const handleActionFilterChange = (val: string) => {
+    setActionFilter(val);
+    setPage(1);
   };
 
-  const filteredLogs = logs.filter(log => {
-    const matchesSearch = 
-      search === '' ||
-      log.action.toLowerCase().includes(search.toLowerCase()) ||
-      log.entityType.toLowerCase().includes(search.toLowerCase()) ||
-      (log.user?.email && log.user.email.toLowerCase().includes(search.toLowerCase())) ||
-      (log.user?.firstName && log.user.firstName.toLowerCase().includes(search.toLowerCase())) ||
-      (log.user?.lastName && log.user.lastName.toLowerCase().includes(search.toLowerCase())) ||
-      (log.ipAddress && log.ipAddress.includes(search));
+  const handleEntityFilterChange = (val: string) => {
+    setEntityFilter(val);
+    setPage(1);
+  };
 
-    const matchesAction = actionFilter === 'all' || log.action === actionFilter;
-    const matchesEntity = entityFilter === 'all' || log.entityType === entityFilter;
+  const handlePeriodFilterChange = (val: PeriodPreset) => {
+    setPeriodFilter(val);
+    setPage(1);
+  };
 
-    return matchesSearch && matchesAction && matchesEntity;
-  });
+  const handlePageSizeChange = (newSize: number) => {
+    setPageSize(newSize);
+    setPage(1);
+  };
+
+  const handleResetFilters = () => {
+    setSearchInput('');
+    setDebouncedSearch('');
+    setActionFilter('all');
+    setEntityFilter('all');
+    setPeriodFilter('all');
+    setPage(1);
+  };
+
+  const hasActiveFilters =
+    Boolean(debouncedSearch) ||
+    actionFilter !== 'all' ||
+    entityFilter !== 'all' ||
+    periodFilter !== 'all';
 
   const getActionBadgeColor = (action: string) => {
-    if (action.includes('CREATE') || action.includes('REGISTER')) return { bg: '#f0fdf4', color: '#16a34a', border: '#86efac' };
-    if (action.includes('VALIDATE') || action.includes('SUCCESS')) return { bg: '#eff6ff', color: 'var(--primary)', border: '#bfdbfe' };
-    if (action.includes('UPDATE') || action.includes('EDIT')) return { bg: '#fffbeb', color: '#d97706', border: '#fde68a' };
-    if (action.includes('DELETE') || action.includes('REMOVE')) return { bg: '#fef2f2', color: '#dc2626', border: '#fca5a5' };
+    const upper = (action || '').toUpperCase();
+    if (upper.includes('CREATE') || upper.includes('REGISTER') || upper.includes('VISIT')) {
+      return { bg: '#f0fdf4', color: '#15803d', border: '#bbf7d0' };
+    }
+    if (upper.includes('VALIDATE') || upper.includes('SUCCESS') || upper.includes('APPROVED') || upper.includes('LOGIN')) {
+      return { bg: '#ecfdf5', color: '#013E37', border: '#a7f3d0' };
+    }
+    if (upper.includes('UPDATE') || upper.includes('EDIT') || upper.includes('SAVED') || upper.includes('INITIATED')) {
+      return { bg: '#fffbeb', color: '#b45309', border: '#fde68a' };
+    }
+    if (upper.includes('DELETE') || upper.includes('REMOVE') || upper.includes('REJECT') || upper.includes('FAIL') || upper.includes('SUSPEND')) {
+      return { bg: '#fef2f2', color: '#dc2626', border: '#fecaca' };
+    }
     return { bg: '#f8fafc', color: '#475569', border: '#cbd5e1' };
   };
 
-  const exportCSV = () => {
-    const headers = 'ID,Timestamp,Action,Entity,User,Organization,IP Address\n';
-    const rows = filteredLogs.map(l => 
-      `"${l.id}","${l.createdAt}","${l.action}","${l.entityType}","${l.user?.email || 'N/A'}","${l.organization?.name || 'N/A'}","${l.ipAddress || 'N/A'}"`
-    ).join('\n');
-    
-    const blob = new Blob([headers + rows], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `piste_audit_naforo_${new Date().toISOString().slice(0,10)}.csv`;
-    a.click();
+  const formatRoleLabel = (role?: string) => {
+    switch ((role || '').toLowerCase()) {
+      case 'super_admin':
+        return 'SuperAdmin';
+      case 'owner':
+        return 'Propriétaire';
+      case 'admin':
+        return 'Administrateur';
+      case 'manager':
+        return 'Gérant';
+      case 'accountant':
+        return 'Comptable';
+      case 'technician':
+        return 'Technicien';
+      case 'tenant':
+        return 'Locataire';
+      default:
+        return role || 'Système';
+    }
+  };
+
+  const formatTimestamp = (iso?: string) => {
+    if (!iso) return '—';
+    return new Date(iso).toLocaleString('fr-FR', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+  };
+
+  const exportCSV = async () => {
+    setExporting(true);
+    try {
+      // Exporter jusqu'à 100 événements correspondant aux filtres actifs
+      const query = buildQueryParams(1, 100);
+      const res: any = await api.get(`/admin/audit-logs?${query}`);
+      const rowsToExport: AuditLogItem[] = Array.isArray(res?.data) ? res.data : logs;
+
+      const escapeCsv = (val: any) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+      const headers = ['ID', 'Horodatage', 'Action', 'Entité', 'ID Cible', 'Utilisateur', 'Rôle', 'Organisation', 'Adresse IP'].join(';');
+      const rows = rowsToExport
+        .map((l) =>
+          [
+            escapeCsv(l.id),
+            escapeCsv(l.createdAt),
+            escapeCsv(l.action),
+            escapeCsv(l.entityType),
+            escapeCsv(l.entityId || 'Global'),
+            escapeCsv(l.user?.email || 'Système'),
+            escapeCsv(l.user?.role || 'system'),
+            escapeCsv(l.organization?.name || 'Globale'),
+            escapeCsv(l.ipAddress || 'N/A'),
+          ].join(';')
+        )
+        .join('\n');
+
+      const blob = new Blob(['\uFEFF' + headers + '\n' + rows], {
+        type: 'text/csv;charset=utf-8;',
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `piste_audit_naforo_${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      // Fallback sur la page courante si l'appel échoue
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const handleCopyPayload = () => {
+    if (!selectedLog) return;
+    const content = JSON.stringify(
+      {
+        id: selectedLog.id,
+        action: selectedLog.action,
+        entityType: selectedLog.entityType,
+        entityId: selectedLog.entityId,
+        createdAt: selectedLog.createdAt,
+        ipAddress: selectedLog.ipAddress,
+        oldData: selectedLog.oldData ?? null,
+        newData: selectedLog.newData ?? null,
+      },
+      null,
+      2
+    );
+    navigator.clipboard.writeText(content).then(() => {
+      setCopiedJson(true);
+      window.setTimeout(() => setCopiedJson(false), 2000);
+    });
   };
 
   return (
     <Layout>
-      <div style={{ maxWidth: 1280, margin: '0 auto' }}>
-        
-        {/* HEADER & ACTIONS */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 16, marginBottom: 28 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '22px', maxWidth: 1380, margin: '0 auto', width: '100%' }}>
+
+        {/* HEADER & ACTIONS (Sticky) */}
+        <div
+          className="page-sticky-header"
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: 16,
+          }}
+        >
           <div>
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, backgroundColor: '#eff6ff', border: '1px solid #bfdbfe', padding: '4px 14px', borderRadius: 50, fontSize: '0.75rem', fontWeight: 800, color: '#1e40af', marginBottom: 8 }}>
-              <History size={14} color="var(--primary)" /> PISTE D'AUDIT SYSTÈME & TRAÇABILITÉ
+            <div style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 8,
+              backgroundColor: '#ecfdf5',
+              border: '1px solid #a7f3d0',
+              padding: '4px 12px',
+              borderRadius: 50,
+              fontSize: '0.72rem',
+              fontWeight: 800,
+              color: '#013E37',
+              marginBottom: 6,
+            }}>
+              <History size={13} color="#013E37" /> PISTE D&apos;AUDIT SYSTÈME &amp; TRAÇABILITÉ
             </div>
-            <h1 style={{ fontSize: '1.85rem', fontWeight: 900, color: '#0f172a' }}>
-              Journaux d'Audit & Sécurité
+            <h1 style={{ fontSize: '1.75rem', fontWeight: 800, color: '#0f172a', margin: 0, letterSpacing: '-0.02em' }}>
+              Journaux d&apos;Audit &amp; Sécurité
             </h1>
-            <p style={{ color: '#475569', fontSize: '0.9rem', marginTop: 4 }}>
-              Traçabilité en temps réel de toutes les actions administrateurs, bailleurs et utilisateurs de la plateforme.
+            <p style={{ color: '#64748b', fontSize: '0.875rem', margin: '4px 0 0 0' }}>
+              Traçabilité en temps réel de toutes les actions administrateurs, bailleurs, passerelles et utilisateurs.
             </p>
           </div>
 
-          <div style={{ display: 'flex', gap: 12 }}>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
             <button
+              type="button"
               onClick={fetchLogs}
-              style={{
-                backgroundColor: '#ffffff',
-                border: '1.5px solid #cbd5e1',
-                borderRadius: 12,
-                padding: '10px 18px',
-                fontSize: '0.875rem',
-                fontWeight: 700,
-                color: '#334155',
-                display: 'flex',
-                alignItems: 'center',
-                gap: 8,
-                cursor: 'pointer',
-                boxShadow: '0 2px 8px rgba(0,0,0,0.04)'
-              }}
+              disabled={loading}
+              className="btn btn-secondary"
+              style={{ padding: '9px 16px', fontSize: '0.825rem', fontWeight: 700, gap: 7 }}
             >
-              <RefreshCw size={16} className={loading ? 'animate-spin' : ''} /> Actualiser
+              <RefreshCw size={15} className={loading ? 'animate-spin' : ''} />
+              Actualiser
             </button>
 
             <button
+              type="button"
               onClick={exportCSV}
-              style={{
-                backgroundColor: 'var(--primary)',
-                color: '#ffffff',
-                border: 'none',
-                borderRadius: 12,
-                padding: '10px 20px',
-                fontSize: '0.875rem',
-                fontWeight: 800,
-                display: 'flex',
-                alignItems: 'center',
-                gap: 8,
-                cursor: 'pointer',
-                boxShadow: '0 4px 14px rgba(1, 62, 55,0.3)'
-              }}
+              disabled={exporting || totalItems === 0}
+              className="btn btn-primary"
+              style={{ padding: '9px 18px', fontSize: '0.825rem', fontWeight: 700, gap: 7 }}
             >
-              <Download size={16} /> Exporter CSV
+              <Download size={15} />
+              {exporting ? 'Export...' : 'Exporter CSV'}
             </button>
           </div>
         </div>
 
+        {/* ERROR BANNER */}
+        {error && (
+          <div style={{
+            backgroundColor: '#fef2f2',
+            border: '1px solid #fecaca',
+            borderRadius: 12,
+            padding: '14px 18px',
+            color: '#b91c1c',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10,
+            fontSize: '0.875rem',
+            fontWeight: 600,
+          }}>
+            <AlertCircle size={18} />
+            <span>{error}</span>
+          </div>
+        )}
+
         {/* METRICS SUMMARY ROW */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 16, marginBottom: 28 }}>
-          <div style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 18, padding: 20, boxShadow: '0 2px 8px rgba(0,0,0,0.02)' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, color: '#64748b', fontSize: '0.8rem', fontWeight: 800 }}>
-              <Activity size={18} color="var(--primary)" /> ACTIONS ENREGISTRÉES
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: 16 }}>
+          <div className="card" style={{ padding: 20 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', color: '#64748b', fontSize: '0.75rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+              <span>Total Enregistrés</span>
+              <Activity size={17} color="var(--primary)" />
             </div>
-            <div style={{ fontSize: '1.75rem', fontWeight: 900, color: '#0f172a', marginTop: 6 }}>{logs.length} Événements</div>
-            <span style={{ fontSize: '0.725rem', color: '#16a34a', fontWeight: 700 }}>● Traçabilité 100% active</span>
+            <div style={{ fontSize: '1.65rem', fontWeight: 800, color: '#0f172a', marginTop: 8 }}>
+              {(summary.totalAll || totalItems).toLocaleString('fr-FR')}
+            </div>
+            <span style={{ fontSize: '0.75rem', color: '#15803d', fontWeight: 600 }}>
+              {hasActiveFilters
+                ? `${totalItems.toLocaleString('fr-FR')} correspondant aux filtres`
+                : '● Traçabilité 100 % active'}
+            </span>
           </div>
 
-          <div style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 18, padding: 20, boxShadow: '0 2px 8px rgba(0,0,0,0.02)' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, color: '#64748b', fontSize: '0.8rem', fontWeight: 800 }}>
-              <Clock size={18} color="#16a34a" /> DERNIÈRE ACTIVITÉ
+          <div className="card" style={{ padding: 20 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', color: '#64748b', fontSize: '0.75rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+              <span>Activité (24h)</span>
+              <Layers size={17} color="#0284c7" />
             </div>
-            <div style={{ fontSize: '1.2rem', fontWeight: 900, color: '#0f172a', marginTop: 10 }}>Aujourd'hui, 19:28</div>
-            <span style={{ fontSize: '0.725rem', color: '#64748b', fontWeight: 600 }}>Validation paiement Wave</span>
+            <div style={{ fontSize: '1.65rem', fontWeight: 800, color: '#0f172a', marginTop: 8 }}>
+              {summary.last24hCount.toLocaleString('fr-FR')}
+            </div>
+            <span style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: 500 }}>
+              Événements sur les dernières 24 heures
+            </span>
           </div>
 
-          <div style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 18, padding: 20, boxShadow: '0 2px 8px rgba(0,0,0,0.02)' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, color: '#64748b', fontSize: '0.8rem', fontWeight: 800 }}>
-              <ShieldCheck size={18} color="#0284c7" /> INTÉGRITÉ SÉCURITÉ
+          <div className="card" style={{ padding: 20 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', color: '#64748b', fontSize: '0.75rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+              <span>Dernière Activité</span>
+              <Clock size={17} color="#16a34a" />
             </div>
-            <div style={{ fontSize: '1.2rem', fontWeight: 900, color: '#0f172a', marginTop: 10 }}>SHA-256 Certifié</div>
-            <span style={{ fontSize: '0.725rem', color: '#0284c7', fontWeight: 700 }}>Infalsifiable & Inaltérable</span>
+            <div style={{ fontSize: '1.05rem', fontWeight: 800, color: '#0f172a', marginTop: 10 }}>
+              {summary.latestEvent ? formatTimestamp(summary.latestEvent.createdAt) : 'Aucune activité'}
+            </div>
+            <span style={{
+              fontSize: '0.75rem',
+              color: '#475569',
+              fontWeight: 600,
+              display: 'block',
+              marginTop: 4,
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+            }}>
+              {summary.latestEvent ? `${summary.latestEvent.action} (${summary.latestEvent.entityType})` : 'En attente d’événements'}
+            </span>
+          </div>
+
+          <div className="card" style={{ padding: 20 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', color: '#64748b', fontSize: '0.75rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+              <span>Intégrité Sécurité</span>
+              <ShieldCheck size={17} color="#013E37" />
+            </div>
+            <div style={{ fontSize: '1.15rem', fontWeight: 800, color: '#0f172a', marginTop: 10 }}>
+              Journal Immuable
+            </div>
+            <span style={{ fontSize: '0.75rem', color: '#013E37', fontWeight: 600 }}>
+              Horodaté serveur • Lecture seule
+            </span>
           </div>
         </div>
 
         {/* SEARCH & FILTERS BAR */}
-        <div style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 18, padding: 18, marginBottom: 24, display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'center', justifyContent: 'space-between' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 1, minWidth: 260, backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: 12, padding: '10px 14px' }}>
-            <Search size={18} color="#64748b" />
+        <div className="card" style={{ padding: 16, display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', justifyContent: 'space-between' }}>
+          <div style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10,
+            flex: '1 1 280px',
+            backgroundColor: '#f8fafc',
+            border: '1px solid #cbd5e1',
+            borderRadius: 10,
+            padding: '9px 14px',
+          }}>
+            <Search size={17} color="#64748b" />
             <input
               type="text"
-              placeholder="Rechercher par utilisateur, email, action, IP..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              style={{ border: 'none', background: 'transparent', outline: 'none', width: '100%', fontSize: '0.875rem', color: '#0f172a', fontWeight: 600 }}
+              placeholder="Rechercher par utilisateur, email, organisation, action, cible, IP..."
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              style={{ border: 'none', background: 'transparent', outline: 'none', width: '100%', fontSize: '0.85rem', color: '#0f172a', fontWeight: 500 }}
             />
-            {search && <X size={16} color="#64748b" style={{ cursor: 'pointer' }} onClick={() => setSearch('')} />}
+            {searchInput && (
+              <button
+                type="button"
+                onClick={() => setSearchInput('')}
+                style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: '#64748b', display: 'flex', padding: 0 }}
+                aria-label="Effacer la recherche"
+              >
+                <X size={15} />
+              </button>
+            )}
           </div>
 
-          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <Filter size={16} color="#64748b" />
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <Filter size={15} color="#64748b" />
               <select
                 value={actionFilter}
-                onChange={(e) => setActionFilter(e.target.value)}
-                style={{ backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: 10, padding: '9px 14px', fontSize: '0.85rem', fontWeight: 700, color: '#0f172a', outline: 'none' }}
+                onChange={(e) => handleActionFilterChange(e.target.value)}
+                style={{
+                  backgroundColor: '#f8fafc',
+                  border: '1px solid #cbd5e1',
+                  borderRadius: 9,
+                  padding: '8px 12px',
+                  fontSize: '0.8125rem',
+                  fontWeight: 600,
+                  color: '#0f172a',
+                  outline: 'none',
+                  cursor: 'pointer',
+                  maxWidth: 220,
+                }}
               >
-                <option value="all">Toutes les actions</option>
-                <option value="PAYMENT_VALIDATED">PAYMENT_VALIDATED</option>
-                <option value="CONTRACT_CREATED">CONTRACT_CREATED</option>
-                <option value="BROADCAST_NOTIFICATION">BROADCAST_NOTIFICATION</option>
-                <option value="TENANT_REGISTERED">TENANT_REGISTERED</option>
-                <option value="PROPERTY_UPDATED">PROPERTY_UPDATED</option>
+                <option value="all">Toutes les actions ({availableActions.length})</option>
+                {availableActions.map((act) => (
+                  <option key={act} value={act}>
+                    {act}
+                  </option>
+                ))}
               </select>
             </div>
 
             <select
               value={entityFilter}
-              onChange={(e) => setEntityFilter(e.target.value)}
-              style={{ backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: 10, padding: '9px 14px', fontSize: '0.85rem', fontWeight: 700, color: '#0f172a', outline: 'none' }}
+              onChange={(e) => handleEntityFilterChange(e.target.value)}
+              style={{
+                backgroundColor: '#f8fafc',
+                border: '1px solid #cbd5e1',
+                borderRadius: 9,
+                padding: '8px 12px',
+                fontSize: '0.8125rem',
+                fontWeight: 600,
+                color: '#0f172a',
+                outline: 'none',
+                cursor: 'pointer',
+                maxWidth: 200,
+              }}
             >
-              <option value="all">Toutes les entités</option>
-              <option value="Payment">Payment (Paiements)</option>
-              <option value="Contract">Contract (Baux)</option>
-              <option value="TenantProfile">TenantProfile (Locataires)</option>
-              <option value="Property">Property (Biens)</option>
-              <option value="Notification">Notification (Diffusions)</option>
+              <option value="all">Toutes les entités ({availableEntities.length})</option>
+              {availableEntities.map((ent) => (
+                <option key={ent} value={ent}>
+                  {ent}
+                </option>
+              ))}
             </select>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <Calendar size={15} color="#64748b" />
+              <select
+                value={periodFilter}
+                onChange={(e) => handlePeriodFilterChange(e.target.value as PeriodPreset)}
+                style={{
+                  backgroundColor: '#f8fafc',
+                  border: '1px solid #cbd5e1',
+                  borderRadius: 9,
+                  padding: '8px 12px',
+                  fontSize: '0.8125rem',
+                  fontWeight: 600,
+                  color: '#0f172a',
+                  outline: 'none',
+                  cursor: 'pointer',
+                }}
+              >
+                <option value="all">Toute période</option>
+                <option value="today">Aujourd&apos;hui</option>
+                <option value="7d">7 derniers jours</option>
+                <option value="30d">30 derniers jours</option>
+              </select>
+            </div>
+
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={handleResetFilters}
+                style={{
+                  backgroundColor: '#fef2f2',
+                  border: '1px solid #fecaca',
+                  color: '#b91c1c',
+                  borderRadius: 9,
+                  padding: '8px 12px',
+                  fontSize: '0.78rem',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5,
+                }}
+              >
+                <RotateCcw size={13} /> Réinitialiser
+              </button>
+            )}
           </div>
         </div>
 
-        {/* LOGS DATA TABLE */}
-        <div style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 20, overflow: 'hidden', boxShadow: '0 4px 16px rgba(0,0,0,0.03)' }}>
+        {/* LOGS DATA TABLE + SERVER PAGINATION */}
+        <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
           <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.875rem' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem', minWidth: 860 }}>
               <thead>
-                <tr style={{ backgroundColor: '#f8fafc', borderBottom: '1px solid #e2e8f0', color: '#475569', fontWeight: 800, textTransform: 'uppercase', fontSize: '0.725rem', letterSpacing: '0.04em' }}>
-                  <th style={{ padding: '16px 20px' }}>Horodatage</th>
-                  <th style={{ padding: '16px 20px' }}>Utilisateur / Acteur</th>
-                  <th style={{ padding: '16px 20px' }}>Action & Entité Cible</th>
-                  <th style={{ padding: '16px 20px' }}>Organisation / Agence</th>
-                  <th style={{ padding: '16px 20px' }}>Adresse IP</th>
-                  <th style={{ padding: '16px 20px', textAlign: 'right' }}>Inspection</th>
+                <tr style={{ backgroundColor: '#f8fafc', borderBottom: '1px solid #e2e8f0', color: '#475569', fontWeight: 700, textTransform: 'uppercase', fontSize: '0.72rem', letterSpacing: '0.04em' }}>
+                  <th style={{ padding: '14px 20px' }}>Horodatage</th>
+                  <th style={{ padding: '14px 20px' }}>Utilisateur / Acteur</th>
+                  <th style={{ padding: '14px 20px' }}>Action &amp; Entité Cible</th>
+                  <th style={{ padding: '14px 20px' }}>Organisation / Agence</th>
+                  <th style={{ padding: '14px 20px' }}>Adresse IP</th>
+                  <th style={{ padding: '14px 20px', textAlign: 'right' }}>Inspection</th>
                 </tr>
               </thead>
               <tbody>
-                {filteredLogs.length === 0 ? (
+                {loading ? (
+                  Array.from({ length: 6 }).map((_, idx) => (
+                    <tr key={`skeleton-${idx}`} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                      <td colSpan={6} style={{ padding: '18px 20px' }}>
+                        <div style={{
+                          height: 18,
+                          borderRadius: 6,
+                          backgroundColor: '#f1f5f9',
+                          width: `${70 + (idx % 3) * 10}%`,
+                        }} />
+                      </td>
+                    </tr>
+                  ))
+                ) : logs.length === 0 ? (
                   <tr>
-                    <td colSpan={6} style={{ padding: 40, textAlign: 'center', color: '#64748b', fontWeight: 600 }}>
-                      Aucun journal d'audit ne correspond à vos critères de recherche.
+                    <td colSpan={6} style={{ padding: '48px 20px', textAlign: 'center', color: '#64748b' }}>
+                      <div style={{ fontWeight: 700, color: '#334155', marginBottom: 4 }}>
+                        Aucun journal d&apos;audit trouvé
+                      </div>
+                      <div style={{ fontSize: '0.8rem' }}>
+                        {hasActiveFilters
+                          ? 'Essayez d’élargir la période ou de réinitialiser vos filtres de recherche.'
+                          : 'Les actions réalisées sur la plateforme apparaîtront ici automatiquement.'}
+                      </div>
                     </td>
                   </tr>
                 ) : (
-                  filteredLogs.map((log) => {
+                  logs.map((log) => {
                     const badge = getActionBadgeColor(log.action);
+                    const initials = log.user
+                      ? `${log.user.firstName?.[0] || ''}${log.user.lastName?.[0] || ''}`.toUpperCase() || 'U'
+                      : 'SY';
+
                     return (
-                      <tr key={log.id} style={{ borderBottom: '1px solid #f1f5f9', transition: 'background-color 0.15s' }} className="hover:bg-slate-50">
-                        <td style={{ padding: '16px 20px', color: '#0f172a', fontWeight: 700, whiteSpace: 'nowrap' }}>
-                          {new Date(log.createdAt).toLocaleString('fr-FR', {
-                            day: '2-digit',
-                            month: 'short',
-                            year: 'numeric',
-                            hour: '2-digit',
-                            minute: '2-digit',
-                            second: '2-digit'
-                          })}
+                      <tr key={log.id} style={{ borderBottom: '1px solid #f1f5f9', transition: 'background-color 0.15s' }}>
+                        <td style={{ padding: '14px 20px', color: '#0f172a', fontWeight: 600, whiteSpace: 'nowrap', fontSize: '0.8125rem' }}>
+                          {formatTimestamp(log.createdAt)}
                         </td>
 
-                        <td style={{ padding: '16px 20px' }}>
+                        <td style={{ padding: '14px 20px' }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                            <div style={{ width: 34, height: 34, borderRadius: '50%', backgroundColor: '#eff6ff', border: '1px solid #bfdbfe', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, color: 'var(--primary)', fontSize: '0.8rem' }}>
-                              {log.user?.firstName ? log.user.firstName[0] : 'U'}
+                            <div style={{
+                              width: 34,
+                              height: 34,
+                              borderRadius: '50%',
+                              backgroundColor: log.user ? '#ecfdf5' : '#f1f5f9',
+                              border: `1px solid ${log.user ? '#a7f3d0' : '#cbd5e1'}`,
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              fontWeight: 800,
+                              color: log.user ? '#013E37' : '#475569',
+                              fontSize: '0.75rem',
+                              flexShrink: 0,
+                            }}>
+                              {initials}
                             </div>
-                            <div>
-                              <div style={{ fontWeight: 800, color: '#0f172a' }}>
-                                {log.user ? `${log.user.firstName} ${log.user.lastName}` : 'Système Automatique'}
+                            <div style={{ minWidth: 0 }}>
+                              <div style={{ fontWeight: 700, color: '#0f172a', fontSize: '0.84rem' }}>
+                                {log.user ? `${log.user.firstName} ${log.user.lastName}` : 'Système / Visiteur Public'}
                               </div>
-                              <div style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: 500 }}>
-                                {log.user?.email || 'system@naforo.ci'} • <span style={{ color: 'var(--primary)', fontWeight: 700 }}>{log.user?.role || 'system'}</span>
+                              <div style={{ fontSize: '0.74rem', color: '#64748b' }}>
+                                {log.user?.email || 'system@naforo.company'} •{' '}
+                                <span style={{ color: 'var(--primary)', fontWeight: 700 }}>
+                                  {formatRoleLabel(log.user?.role)}
+                                </span>
                               </div>
                             </div>
                           </div>
                         </td>
 
-                        <td style={{ padding: '16px 20px' }}>
+                        <td style={{ padding: '14px 20px' }}>
                           <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                            <span style={{ 
-                              backgroundColor: badge.bg, 
-                              color: badge.color, 
-                              border: `1px solid ${badge.border}`, 
-                              fontSize: '0.7rem', 
-                              fontWeight: 900, 
-                              padding: '2px 10px', 
-                              borderRadius: 20, 
-                              width: 'fit-content' 
+                            <span style={{
+                              backgroundColor: badge.bg,
+                              color: badge.color,
+                              border: `1px solid ${badge.border}`,
+                              fontSize: '0.7rem',
+                              fontWeight: 800,
+                              padding: '3px 9px',
+                              borderRadius: 999,
+                              width: 'fit-content',
+                              letterSpacing: '0.02em',
                             }}>
                               {log.action}
                             </span>
-                            <span style={{ fontSize: '0.75rem', color: '#475569', fontWeight: 600 }}>
-                              Cible: {log.entityType} ({log.entityId || 'Global'})
+                            <span style={{ fontSize: '0.74rem', color: '#64748b', fontWeight: 500 }}>
+                              Cible : <strong style={{ color: '#334155' }}>{log.entityType}</strong>{' '}
+                              {log.entityId ? `(${log.entityId.length > 18 ? `${log.entityId.slice(0, 18)}…` : log.entityId})` : '(Global)'}
                             </span>
                           </div>
                         </td>
 
-                        <td style={{ padding: '16px 20px', color: '#334155', fontWeight: 700 }}>
+                        <td style={{ padding: '14px 20px', color: '#334155', fontWeight: 600, fontSize: '0.82rem' }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                             <Building2 size={14} color="#64748b" />
-                            {log.organization?.name || 'Globale'}
+                            <span>{log.organization?.name || 'Plateforme Globale'}</span>
                           </div>
                         </td>
 
-                        <td style={{ padding: '16px 20px', color: '#475569', fontFamily: 'monospace', fontWeight: 700, fontSize: '0.8rem' }}>
-                          {log.ipAddress || '127.0.0.1'}
+                        <td style={{ padding: '14px 20px', color: '#475569', fontFamily: 'monospace', fontWeight: 600, fontSize: '0.78rem', whiteSpace: 'nowrap' }}>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                            <Globe size={13} color="#94a3b8" />
+                            {log.ipAddress || '—'}
+                          </span>
                         </td>
 
-                        <td style={{ padding: '16px 20px', textAlign: 'right' }}>
+                        <td style={{ padding: '14px 20px', textAlign: 'right' }}>
                           <button
-                            onClick={() => setSelectedLog(log)}
+                            type="button"
+                            onClick={() => {
+                              setSelectedLog(log);
+                              setCopiedJson(false);
+                            }}
                             style={{
-                              backgroundColor: '#eff6ff',
-                              border: '1px solid #bfdbfe',
+                              backgroundColor: '#f8fafc',
+                              border: '1px solid #cbd5e1',
                               color: 'var(--primary)',
                               padding: '6px 12px',
                               borderRadius: 8,
                               fontSize: '0.775rem',
-                              fontWeight: 800,
+                              fontWeight: 700,
                               cursor: 'pointer',
                               display: 'inline-flex',
                               alignItems: 'center',
-                              gap: 6
+                              gap: 6,
                             }}
                           >
                             <Eye size={14} /> Détails JSON
@@ -469,86 +756,167 @@ export default function AuditLogsPage() {
               </tbody>
             </table>
           </div>
+
+          {/* PAGINATION SERVEUR */}
+          <Pagination
+            currentPage={page}
+            totalPages={totalPages}
+            totalItems={totalItems}
+            pageSize={pageSize}
+            onPageChange={(nextPage) => setPage(nextPage)}
+            onPageSizeChange={handlePageSizeChange}
+          />
         </div>
 
         {/* JSON INSPECTOR MODAL */}
         {selectedLog && (
-          <div style={{
-            position: 'fixed',
-            inset: 0,
-            backgroundColor: 'rgba(15, 23, 42, 0.6)',
-            backdropFilter: 'blur(4px)',
-            zIndex: 1000,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: 24
-          }}>
-            <div style={{
-              backgroundColor: '#ffffff',
-              borderRadius: 24,
-              width: '100%',
-              maxWidth: 680,
-              padding: 28,
-              boxShadow: '0 25px 60px rgba(0,0,0,0.3)',
-              maxHeight: '90vh',
-              overflowY: 'auto'
-            }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #e2e8f0', paddingBottom: 16, marginBottom: 20 }}>
+          <div
+            onClick={() => setSelectedLog(null)}
+            style={{
+              position: 'fixed',
+              inset: 0,
+              backgroundColor: 'rgba(15, 23, 42, 0.55)',
+              backdropFilter: 'blur(4px)',
+              zIndex: 1000,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: 20,
+            }}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                backgroundColor: '#ffffff',
+                borderRadius: 20,
+                width: '100%',
+                maxWidth: 740,
+                padding: 26,
+                boxShadow: '0 25px 60px rgba(0,0,0,0.25)',
+                maxHeight: '90vh',
+                overflowY: 'auto',
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #e2e8f0', paddingBottom: 14, marginBottom: 18 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                   <Database size={20} color="var(--primary)" />
-                  <h3 style={{ fontSize: '1.2rem', fontWeight: 900, color: '#0f172a' }}>
-                    Inspection du Journal d'Audit #{selectedLog.id}
-                  </h3>
+                  <div>
+                    <h3 style={{ fontSize: '1.1rem', fontWeight: 800, color: '#0f172a', margin: 0 }}>
+                      Inspection du Journal d&apos;Audit
+                    </h3>
+                    <div style={{ fontSize: '0.75rem', color: '#64748b', fontFamily: 'monospace' }}>
+                      ID : {selectedLog.id}
+                    </div>
+                  </div>
                 </div>
-                <button onClick={() => setSelectedLog(null)} style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: '#64748b' }}>
+                <button
+                  type="button"
+                  onClick={() => setSelectedLog(null)}
+                  style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: '#64748b', padding: 4 }}
+                >
                   <X size={20} />
                 </button>
               </div>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-                <div style={{ backgroundColor: '#f8fafc', padding: 14, borderRadius: 12, border: '1px solid #cbd5e1', fontSize: '0.85rem' }}>
-                  <div style={{ fontWeight: 800, color: '#0f172a' }}>Action: {selectedLog.action}</div>
-                  <div style={{ color: '#475569', marginTop: 4 }}>Acteur: {selectedLog.user?.email || 'Système'} ({selectedLog.user?.role})</div>
-                  <div style={{ color: '#64748b', marginTop: 2, fontSize: '0.775rem' }}>User Agent: {selectedLog.userAgent}</div>
+                <div style={{
+                  backgroundColor: '#f8fafc',
+                  padding: 14,
+                  borderRadius: 12,
+                  border: '1px solid #e2e8f0',
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+                  gap: 10,
+                  fontSize: '0.82rem',
+                }}>
+                  <div>
+                    <div style={{ color: '#64748b', fontSize: '0.72rem', fontWeight: 700 }}>ACTION</div>
+                    <div style={{ fontWeight: 800, color: '#0f172a' }}>{selectedLog.action}</div>
+                  </div>
+                  <div>
+                    <div style={{ color: '#64748b', fontSize: '0.72rem', fontWeight: 700 }}>HORODATAGE</div>
+                    <div style={{ fontWeight: 700, color: '#0f172a' }}>{formatTimestamp(selectedLog.createdAt)}</div>
+                  </div>
+                  <div>
+                    <div style={{ color: '#64748b', fontSize: '0.72rem', fontWeight: 700 }}>ACTEUR</div>
+                    <div style={{ fontWeight: 700, color: '#0f172a' }}>
+                      {selectedLog.user?.email || 'Système'} ({formatRoleLabel(selectedLog.user?.role)})
+                    </div>
+                  </div>
+                  <div>
+                    <div style={{ color: '#64748b', fontSize: '0.72rem', fontWeight: 700 }}>ENTITÉ &amp; IP</div>
+                    <div style={{ fontWeight: 700, color: '#0f172a', fontFamily: 'monospace' }}>
+                      {selectedLog.entityType} • {selectedLog.ipAddress || '—'}
+                    </div>
+                  </div>
+                  {selectedLog.userAgent && (
+                    <div style={{ gridColumn: '1 / -1' }}>
+                      <div style={{ color: '#64748b', fontSize: '0.72rem', fontWeight: 700 }}>USER AGENT</div>
+                      <div style={{ color: '#475569', fontSize: '0.76rem', wordBreak: 'break-all' }}>
+                        {selectedLog.userAgent}
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 <div>
-                  <label style={{ fontSize: '0.8rem', fontWeight: 800, color: '#0f172a', display: 'block', marginBottom: 6 }}>
-                    📦 Données Modifiées / Payload (JSON) :
-                  </label>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                    <label style={{ fontSize: '0.8rem', fontWeight: 800, color: '#0f172a' }}>
+                      Données enregistrées (Avant / Après)
+                    </label>
+                    <button
+                      type="button"
+                      onClick={handleCopyPayload}
+                      style={{
+                        backgroundColor: copiedJson ? '#ecfdf5' : '#f8fafc',
+                        border: `1px solid ${copiedJson ? '#a7f3d0' : '#cbd5e1'}`,
+                        color: copiedJson ? '#047857' : '#334155',
+                        padding: '5px 10px',
+                        borderRadius: 7,
+                        fontSize: '0.75rem',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 5,
+                      }}
+                    >
+                      {copiedJson ? <Check size={13} /> : <Copy size={13} />}
+                      {copiedJson ? 'Copié !' : 'Copier le JSON'}
+                    </button>
+                  </div>
+
                   <pre style={{
                     backgroundColor: '#0f172a',
-                    color: '#38bdf8',
+                    color: '#7dd3fc',
                     padding: 16,
-                    borderRadius: 14,
-                    fontSize: '0.8rem',
+                    borderRadius: 12,
+                    fontSize: '0.78rem',
                     overflowX: 'auto',
                     fontFamily: 'monospace',
-                    lineHeight: 1.5
+                    lineHeight: 1.55,
+                    maxHeight: 360,
+                    margin: 0,
                   }}>
-                    {JSON.stringify({
-                      oldData: selectedLog.oldData,
-                      newData: selectedLog.newData
-                    }, null, 2)}
+                    {JSON.stringify(
+                      {
+                        oldData: selectedLog.oldData ?? null,
+                        newData: selectedLog.newData ?? null,
+                      },
+                      null,
+                      2
+                    )}
                   </pre>
                 </div>
 
-                <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
+                <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
                   <button
+                    type="button"
                     onClick={() => setSelectedLog(null)}
-                    style={{
-                      backgroundColor: 'var(--primary)',
-                      color: '#ffffff',
-                      border: 'none',
-                      padding: '10px 24px',
-                      borderRadius: 10,
-                      fontWeight: 800,
-                      fontSize: '0.875rem',
-                      cursor: 'pointer'
-                    }}
+                    className="btn btn-primary"
+                    style={{ padding: '9px 22px', fontSize: '0.85rem', fontWeight: 700 }}
                   >
-                    Fermer l'inspection
+                    Fermer l&apos;inspection
                   </button>
                 </div>
               </div>
@@ -560,5 +928,3 @@ export default function AuditLogsPage() {
     </Layout>
   );
 }
-
-
